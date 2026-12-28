@@ -73,7 +73,7 @@ jobs:
       - name: Verify real LLM and Embedding access
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
+          EMBEDDING_API_KEY: ${{ secrets.SILICONFLOW_API_KEY }}
         run: '"$RUNNER_TEMP/preflight/bin/python" .github/scripts/locomo_gate.py --preflight-only'
 
   resolve:
@@ -206,7 +206,7 @@ jobs:
       - name: Real LoCoMo small release gate (strictly above 80 percent)
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
+          EMBEDDING_API_KEY: ${{ secrets.SILICONFLOW_API_KEY }}
         run: python3 ci/.github/scripts/locomo_gate.py --source source --output evidence
 
       - name: Push SWR tag and verify remote image

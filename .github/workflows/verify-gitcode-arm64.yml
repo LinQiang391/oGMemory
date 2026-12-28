@@ -84,7 +84,7 @@ jobs:
           ALLOW_OVERWRITE: 'false'
           INPUT_RUNNER_PROBE_ONLY: 'false'
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
+          EMBEDDING_API_KEY: ${{ secrets.SILICONFLOW_API_KEY }}
         run: '"$RUNNER_TEMP/gitcode-verify-venv/bin/python" ci/.github/scripts/verify_gitcode_source.py pipeline'
 
       - name: Always finalize fail-closed bridge result

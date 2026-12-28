@@ -6,7 +6,7 @@ import os
 # Only send each credential to its intended OpenAI-compatible endpoint.
 APPROVED_MODELS = {
     'LLM': {'deepseek-v4.1-flash-1214': 'https://api.jemmy.icu/v1'},
-    'EMBEDDING': {'bge-m3': 'https://embedding.jemmy.icu/v1'},
+    'EMBEDDING': {'BAAI/bge-m3': 'https://api.siliconflow.cn/v1'},
 }
 
 

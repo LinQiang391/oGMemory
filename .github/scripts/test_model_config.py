@@ -10,8 +10,8 @@ SETTINGS = {
     'LLM_BASE_URL': 'https://api.jemmy.icu/v1',
     'LLM_MODEL': 'deepseek-v4.1-flash-1214',
     'LLM_API_KEY': 'llm-test-value',
-    'EMBEDDING_BASE_URL': 'https://embedding.jemmy.icu/v1',
-    'EMBEDDING_MODEL': 'bge-m3',
+    'EMBEDDING_BASE_URL': 'https://api.siliconflow.cn/v1',
+    'EMBEDDING_MODEL': 'BAAI/bge-m3',
     'EMBEDDING_API_KEY': 'embedding-test-value',
 }
 
@@ -41,7 +41,8 @@ class ModelTests(unittest.TestCase):
     @patch.object(locomo_gate.requests, 'post')
     def test_invalid_settings_block_both_requests(self, post):
         for name, value in [('LLM_BASE_URL', SETTINGS['EMBEDDING_BASE_URL']),
-                            ('EMBEDDING_BASE_URL', 'https://example.com/v1'),
+                            ('EMBEDDING_BASE_URL', 'https://embedding.jemmy.icu/v1'),
+                            ('EMBEDDING_MODEL', 'Pro/BAAI/bge-m3'),
                             ('LLM_MODEL', 'unknown'), ('EMBEDDING_API_KEY', '')]:
             with self.subTest(name=name), patch.dict(os.environ, {name: value}):
                 with self.assertRaisesRegex(RuntimeError, name):
