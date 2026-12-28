@@ -8,7 +8,7 @@ from model_config import matches_model_gate
 
 SETTINGS = {
     'LLM_BASE_URL': 'https://api.jemmy.icu/v1',
-    'LLM_MODEL': 'deepseek-flash',
+    'LLM_MODEL': 'deepseek-v4.1-flash-1214',
     'LLM_API_KEY': 'llm-test-value',
     'EMBEDDING_BASE_URL': 'https://embedding.jemmy.icu/v1',
     'EMBEDDING_MODEL': 'bge-m3',
