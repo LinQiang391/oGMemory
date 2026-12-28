@@ -54,11 +54,16 @@ def require_models():
     for name in ('LLM_API_KEY', 'EMBEDDING_API_KEY', 'LLM_BASE_URL', 'LLM_MODEL', 'EMBEDDING_BASE_URL', 'EMBEDDING_MODEL'):
         if not os.environ.get(name):
             raise RuntimeError(f'Missing configuration: {name}')
-    if os.environ['LLM_MODEL'] != 'doubao-seed-2.1-lite' or os.environ['EMBEDDING_MODEL'] != 'doubao-embedding-vision':
-        raise RuntimeError('Release gate requires the approved LLM and Embedding models')
-    for name in ('LLM_BASE_URL', 'EMBEDDING_BASE_URL'):
-        if os.environ[name].rstrip('/') != 'https://ark.cn-beijing.volces.com/api/coding/v3':
-            raise RuntimeError('Model endpoints must use the approved Ark HTTPS Coding URL')
+    llm_endpoints = {
+        'doubao-seed-2.1-lite': {'https://ark.cn-beijing.volces.com/api/coding/v3'},
+        'deepseek-flash': {'https://api.deepseek.com', 'https://api.deepseek.com/v1'},
+    }
+    llm_url = os.environ['LLM_BASE_URL'].rstrip('/')
+    if llm_url not in llm_endpoints.get(os.environ['LLM_MODEL'], set()):
+        raise RuntimeError('LLM model and endpoint must match an approved provider')
+    if (os.environ['EMBEDDING_MODEL'] != 'doubao-embedding-vision'
+            or os.environ['EMBEDDING_BASE_URL'].rstrip('/') != 'https://ark.cn-beijing.volces.com/api/coding/v3'):
+        raise RuntimeError('Embedding model and endpoint must use the approved Ark configuration')
     llm = requests.post(os.environ['LLM_BASE_URL'].rstrip('/') + '/chat/completions',
                         headers={'Authorization': 'Bearer ' + os.environ['LLM_API_KEY']},
                         json={'model': os.environ['LLM_MODEL'], 'messages': [{'role': 'user', 'content': 'Reply OK.'}],
@@ -476,3 +481,4 @@ tail = "[]"
 
 if __name__ == '__main__':
     main()
+
