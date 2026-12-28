@@ -1,6 +1,8 @@
 import argparse
 import csv
 import hashlib
+import ipaddress
+from urllib.parse import urlparse
 import json
 import math
 import os
@@ -61,9 +63,21 @@ def require_models():
     llm_url = os.environ['LLM_BASE_URL'].rstrip('/')
     if llm_url not in llm_endpoints.get(os.environ['LLM_MODEL'], set()):
         raise RuntimeError('LLM model and endpoint must match an approved provider')
-    if (os.environ['EMBEDDING_MODEL'] != 'doubao-embedding-vision'
-            or os.environ['EMBEDDING_BASE_URL'].rstrip('/') != 'https://ark.cn-beijing.volces.com/api/coding/v3'):
-        raise RuntimeError('Embedding model and endpoint must use the approved Ark configuration')
+    embedding_model = os.environ['EMBEDDING_MODEL']
+    embedding_url = os.environ['EMBEDDING_BASE_URL'].rstrip('/')
+    if embedding_model == 'bge-m3':
+        endpoint = urlparse(embedding_url)
+        try:
+            address = ipaddress.ip_address(endpoint.hostname)
+        except ValueError:
+            raise RuntimeError('BGE endpoint must be the private SSH tunnel address')
+        if (endpoint.scheme != 'http' or not address.is_private or address.is_loopback
+                or endpoint.port != 18085 or endpoint.path != '/v1'
+                or endpoint.username or endpoint.password or endpoint.query or endpoint.fragment):
+            raise RuntimeError('BGE endpoint must use the private SSH tunnel')
+    elif (embedding_model != 'doubao-embedding-vision'
+            or embedding_url != 'https://ark.cn-beijing.volces.com/api/coding/v3'):
+        raise RuntimeError('Embedding model and endpoint must match an approved provider')
     key_matches = secrets.compare_digest(
         hashlib.sha256(os.environ['LLM_API_KEY'].encode('utf-8')).hexdigest(),
         '934bed7762707bbc29ddbceae4ddbf423149f7b55fd1c6c4ec0a0cc723d6f7fd',
@@ -75,17 +89,21 @@ def require_models():
                               'max_tokens': 32, 'thinking': {'type': 'disabled'}}, timeout=60)
     if llm.status_code != 200 or not llm.json().get('choices'):
         raise RuntimeError(f'LLM preflight rejected (HTTP {llm.status_code}); verify API key/model access')
-    embedding = requests.post(os.environ['EMBEDDING_BASE_URL'].rstrip('/') + '/embeddings/multimodal',
+    payload = ({'model': embedding_model, 'input': ['LoCoMo embedding connectivity check']}
+               if embedding_model == 'bge-m3' else
+               {'model': embedding_model, 'dimensions': 1024,
+                'input': [{'type': 'text', 'text': 'LoCoMo embedding connectivity check'}]})
+    route = '/embeddings' if embedding_model == 'bge-m3' else '/embeddings/multimodal'
+    embedding = requests.post(embedding_url + route,
                               headers={'Authorization': 'Bearer ' + os.environ['EMBEDDING_API_KEY']},
-                              json={'model': os.environ['EMBEDDING_MODEL'], 'dimensions': 1024,
-                                    'input': [{'type': 'text', 'text': 'LoCoMo embedding connectivity check'}]}, timeout=60)
+                              json=payload, timeout=60)
     if embedding.status_code != 200:
         raise RuntimeError(f'Embedding preflight rejected (HTTP {embedding.status_code}); verify model access')
     data = embedding.json().get('data')
     vector = data.get('embedding') if isinstance(data, dict) else data[0].get('embedding') if isinstance(data, list) and data else None
     if not vector or len(vector) != 1024 or not all(math.isfinite(x) for x in vector):
         raise RuntimeError('Embedding preflight requires finite 1024-dimensional output')
-    print('Real LLM and multimodal Embedding preflight passed (1024 dimensions)', flush=True)
+    print('Real LLM and Embedding preflight passed (1024 dimensions)', flush=True)
 
 
 def verdict(meta, rows, ingest_failures, qa_failures, ingest_records, expected_sessions, fatal_errors):
@@ -248,7 +266,7 @@ def main():
                        'base_url': os.environ['LLM_BASE_URL'], 'temperature': 0.7, 'max_tokens': 16384,
                        'request_timeout_seconds': 300,
                        'extra_body': {'thinking': {'type': 'disabled'}}},
-               'embedding': {'provider': 'volcengine', 'model': os.environ['EMBEDDING_MODEL'],
+               'embedding': {'provider': ('openai' if os.environ['EMBEDDING_MODEL'] == 'bge-m3' else 'volcengine'), 'model': os.environ['EMBEDDING_MODEL'],
                              'base_url': os.environ['EMBEDDING_BASE_URL'], 'api_key': os.environ['EMBEDDING_API_KEY']},
                'vector_db': {'type': 'opengauss', 'connection_string': f'host={db} port=5432 dbname=postgres user=gaussdb password={password}',
                              'dimension': 1024, 'table_name': 'vector_index'},
@@ -486,5 +504,6 @@ tail = "[]"
 
 if __name__ == '__main__':
     main()
+
 
 
