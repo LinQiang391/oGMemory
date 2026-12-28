@@ -13,6 +13,8 @@ import tarfile
 import uuid
 from urllib.parse import quote
 
+from model_config import matches_model_gate
+
 REPOSITORY = 'swr.cn-north-4.myhuaweicloud.com/kunpeng-ai/ogmemory'
 ASSET_LIMIT = 2 * 1024**3
 JSON_LIMIT = 1024**2
@@ -116,8 +118,7 @@ def validate_evidence(output, tag):
                 'LoCoMo reports failure reasons despite passed status.')
     require(type(gate['service_error_count']) is int and gate['service_error_count'] == 0,
             'LoCoMo service_error_count must be an integer zero.')
-    require(gate['judge_failures'] == 0 and gate['llm_model'] == 'doubao-seed-2.1-lite'
-            and gate['embedding_model'] == 'doubao-embedding-vision'
+    require(gate['judge_failures'] == 0 and matches_model_gate(gate)
             and gate['autoCapture_ingest'] is True and gate['autoCapture_qa'] is False
             and gate['autoRecall_qa'] is True and gate['qa_gateway_restarted'] is True
             and gate['qa_capture_validation'] == 'configuration_only' and gate['initial_vector_count'] == 0

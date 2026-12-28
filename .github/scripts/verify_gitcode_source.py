@@ -15,11 +15,10 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
+from model_config import matches_model_gate, model_environment
+
 SOURCE_URL = 'https://gitcode.com/lin-qiang123/oGMemory.git'
 REPOSITORY = 'lin-qiang123/oGMemory'
-ARK_URL = 'https://ark.cn-beijing.volces.com/api/coding/v3'
-LLM_MODEL = 'doubao-seed-2.1-lite'
-EMBEDDING_MODEL = 'doubao-embedding-vision'
 TEST_SHA = '10b9983ad19e7a6954a8c46de48a6835b6e45302'
 SECRET_NAMES = ('LLM_API_KEY', 'EMBEDDING_API_KEY')
 EVIDENCE_LIMIT = 32 * 1024**2
@@ -253,8 +252,7 @@ def pipeline():
                    CREATE_RELEASE='false', ALLOW_OVERWRITE='false', INPUT_RUNNER_PROBE_ONLY='false',
                    INPUT_IMAGE_TAG='verify-' + os.environ['REQUEST_ID'],
                    INPUT_RELEASE_TAG='verify-' + os.environ['REQUEST_ID'],
-                   LLM_BASE_URL=ARK_URL, LLM_MODEL=LLM_MODEL,
-                   EMBEDDING_BASE_URL=ARK_URL, EMBEDDING_MODEL=EMBEDDING_MODEL,
+                   **model_environment(),
                    **{name: os.environ[name] for name in SECRET_NAMES})
         # run_pipeline writes this to GITHUB_ENV, while this step also needs the path immediately.
         env_file = Path(os.environ['ATOMGIT_ENV'])
@@ -349,9 +347,7 @@ def finalize():
                             and gate['qa_after_turn_requests'] >= 35
                             and gate.get('autoCapture_qa') is True and gate.get('autoCapture_ingest') is True
                             and gate.get('test_revision') == TEST_SHA
-                            and gate.get('llm_model') == gate.get('judge_model') == LLM_MODEL
-                            and gate.get('embedding_model') == EMBEDDING_MODEL
-                            and gate.get('embedding_dimension') == 1024
+                            and matches_model_gate(gate)
                             and gate.get('threshold_operator') == '>' and gate.get('threshold') == 0.8
                             and gate.get('metric') == 'judge_answer_accuracy'
                             and type(gate.get('accuracy')) in (int, float)

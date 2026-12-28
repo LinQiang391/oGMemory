@@ -1,8 +1,6 @@
 import argparse
 import csv
 import hashlib
-import ipaddress
-from urllib.parse import urlparse
 import json
 import math
 import os
@@ -19,6 +17,8 @@ import uuid
 
 import requests
 import yaml
+
+from model_config import model_environment
 
 OPENCLAW_IMAGE = 'ghcr.io/openclaw/openclaw@sha256:b6cde69b0ede1160070cc9605b2c5feb0615fd036c98c41acc8f782dca1f6991'
 DB_IMAGE = 'swr.cn-north-4.myhuaweicloud.com/kunpeng-ai/opengauss-distributed@sha256:53ec657ac4c22d221202acd8d23c88a8386acda00ea3a5c06c5fb932340553ef'
@@ -52,58 +52,58 @@ def inspect(image):
     return json.loads(docker('image', 'inspect', image).stdout)[0]
 
 
+def probe_model(settings, role, route, payload):
+    try:
+        response = requests.post(settings[role + '_BASE_URL'] + route,
+                                 headers={'Authorization': 'Bearer ' + os.environ[role + '_API_KEY']},
+                                 json=payload, timeout=60, allow_redirects=False)
+    except requests.RequestException as exc:
+        raise RuntimeError(f'{role} preflight failed ({type(exc).__name__})') from None
+    if response.status_code != 200:
+        raise RuntimeError(f'{role} preflight rejected (HTTP {response.status_code})')
+    try:
+        body = response.json()
+    except ValueError:
+        raise RuntimeError(f'{role} preflight returned invalid JSON') from None
+    if not isinstance(body, dict):
+        raise RuntimeError(f'{role} preflight requires a JSON object')
+    return body
+
+
 def require_models():
-    for name in ('LLM_API_KEY', 'EMBEDDING_API_KEY', 'LLM_BASE_URL', 'LLM_MODEL', 'EMBEDDING_BASE_URL', 'EMBEDDING_MODEL'):
+    settings = model_environment()
+    for name in ('LLM_API_KEY', 'EMBEDDING_API_KEY'):
         if not os.environ.get(name):
             raise RuntimeError(f'Missing configuration: {name}')
-    llm_endpoints = {
-        'doubao-seed-2.1-lite': {'https://ark.cn-beijing.volces.com/api/coding/v3'},
-        'deepseek-flash': {'https://api.deepseek.com', 'https://api.deepseek.com/v1'},
-    }
-    llm_url = os.environ['LLM_BASE_URL'].rstrip('/')
-    if llm_url not in llm_endpoints.get(os.environ['LLM_MODEL'], set()):
-        raise RuntimeError('LLM model and endpoint must match an approved provider')
-    embedding_model = os.environ['EMBEDDING_MODEL']
-    embedding_url = os.environ['EMBEDDING_BASE_URL'].rstrip('/')
-    if embedding_model == 'bge-m3':
-        endpoint = urlparse(embedding_url)
-        try:
-            address = ipaddress.ip_address(endpoint.hostname)
-        except ValueError:
-            raise RuntimeError('BGE endpoint must be the private SSH tunnel address')
-        if (endpoint.scheme != 'http' or not address.is_private or address.is_loopback
-                or endpoint.port != 18085 or endpoint.path != '/v1'
-                or endpoint.username or endpoint.password or endpoint.query or endpoint.fragment):
-            raise RuntimeError('BGE endpoint must use the private SSH tunnel')
-    elif (embedding_model != 'doubao-embedding-vision'
-            or embedding_url != 'https://ark.cn-beijing.volces.com/api/coding/v3'):
-        raise RuntimeError('Embedding model and endpoint must match an approved provider')
-    key_matches = secrets.compare_digest(
-        hashlib.sha256(os.environ['LLM_API_KEY'].encode('utf-8')).hexdigest(),
-        '934bed7762707bbc29ddbceae4ddbf423149f7b55fd1c6c4ec0a0cc723d6f7fd',
-    )
-    print('LLM_API_KEY exact match: ' + ('true' if key_matches else 'false'), flush=True)
-    llm = requests.post(os.environ['LLM_BASE_URL'].rstrip('/') + '/chat/completions',
-                        headers={'Authorization': 'Bearer ' + os.environ['LLM_API_KEY']},
-                        json={'model': os.environ['LLM_MODEL'], 'messages': [{'role': 'user', 'content': 'Reply OK.'}],
-                              'max_tokens': 32, 'thinking': {'type': 'disabled'}}, timeout=60)
-    if llm.status_code != 200 or not llm.json().get('choices'):
-        raise RuntimeError(f'LLM preflight rejected (HTTP {llm.status_code}); verify API key/model access')
-    payload = ({'model': embedding_model, 'input': ['LoCoMo embedding connectivity check']}
-               if embedding_model == 'bge-m3' else
-               {'model': embedding_model, 'dimensions': 1024,
-                'input': [{'type': 'text', 'text': 'LoCoMo embedding connectivity check'}]})
-    route = '/embeddings' if embedding_model == 'bge-m3' else '/embeddings/multimodal'
-    embedding = requests.post(embedding_url + route,
-                              headers={'Authorization': 'Bearer ' + os.environ['EMBEDDING_API_KEY']},
-                              json=payload, timeout=60)
-    if embedding.status_code != 200:
-        raise RuntimeError(f'Embedding preflight rejected (HTTP {embedding.status_code}); verify model access')
-    data = embedding.json().get('data')
-    vector = data.get('embedding') if isinstance(data, dict) else data[0].get('embedding') if isinstance(data, list) and data else None
-    if not vector or len(vector) != 1024 or not all(math.isfinite(x) for x in vector):
-        raise RuntimeError('Embedding preflight requires finite 1024-dimensional output')
-    print('Real LLM and Embedding preflight passed (1024 dimensions)', flush=True)
+    # Report both outcomes without printing tokens or provider response bodies.
+    errors = []
+    try:
+        llm = probe_model(settings, 'LLM', '/chat/completions', {
+            'model': settings['LLM_MODEL'], 'messages': [{'role': 'user', 'content': 'Reply OK.'}],
+            'max_tokens': 32, 'thinking': {'type': 'disabled'},
+        })
+        if not isinstance(llm.get('choices'), list) or not llm['choices']:
+            raise RuntimeError('LLM preflight returned no choices')
+        print('LLM preflight passed: ' + settings['LLM_MODEL'], flush=True)
+    except RuntimeError as exc:
+        errors.append(str(exc))
+
+    try:
+        result = probe_model(settings, 'EMBEDDING', '/embeddings', {
+            'model': settings['EMBEDDING_MODEL'], 'input': ['LoCoMo embedding connectivity check'],
+        })
+        data = result.get('data')
+        if not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], dict):
+            raise RuntimeError('Embedding preflight expected one OpenAI embedding')
+        vector = data[0].get('embedding')
+        if (not isinstance(vector, list) or len(vector) != 1024
+                or not all(type(x) in (int, float) and math.isfinite(x) for x in vector)):
+            raise RuntimeError('Embedding preflight requires finite 1024-dimensional output')
+        print('Embedding preflight passed: ' + settings['EMBEDDING_MODEL'] + ' (1024 dimensions)', flush=True)
+    except RuntimeError as exc:
+        errors.append(str(exc))
+    if errors:
+        raise RuntimeError(' | '.join(errors))
 
 
 def verdict(meta, rows, ingest_failures, qa_failures, ingest_records, expected_sessions, fatal_errors):
@@ -175,10 +175,18 @@ def resolve_openclaw_plugin(source):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--source', type=Path, required=True)
-    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--source', type=Path)
+    parser.add_argument('--output', type=Path)
     parser.add_argument('--preflight-only', action='store_true')
     args = parser.parse_args()
+    if args.preflight_only:
+        try:
+            require_models()
+        except RuntimeError as exc:
+            raise SystemExit(redact(str(exc))) from None
+        return
+    if not args.source or not args.output:
+        parser.error('--source and --output are required for a full LoCoMo run')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     gate_path = output / 'locomo-gate.json'
@@ -191,8 +199,6 @@ def main():
     app = None
     try:
         require_models()
-        if args.preflight_only:
-            return
         manifest = json.loads((output / 'manifest.json').read_text())
         image = manifest['image']
         record = inspect(image)
@@ -266,7 +272,7 @@ def main():
                        'base_url': os.environ['LLM_BASE_URL'], 'temperature': 0.7, 'max_tokens': 16384,
                        'request_timeout_seconds': 300,
                        'extra_body': {'thinking': {'type': 'disabled'}}},
-               'embedding': {'provider': ('openai' if os.environ['EMBEDDING_MODEL'] == 'bge-m3' else 'volcengine'), 'model': os.environ['EMBEDDING_MODEL'],
+               'embedding': {'provider': 'openai', 'model': os.environ['EMBEDDING_MODEL'],
                              'base_url': os.environ['EMBEDDING_BASE_URL'], 'api_key': os.environ['EMBEDDING_API_KEY']},
                'vector_db': {'type': 'opengauss', 'connection_string': f'host={db} port=5432 dbname=postgres user=gaussdb password={password}',
                              'dimension': 1024, 'table_name': 'vector_index'},

@@ -10,6 +10,8 @@ import tempfile
 import time
 import uuid
 
+from model_config import matches_model_gate
+
 REPOSITORY = 'swr.cn-north-4.myhuaweicloud.com/kunpeng-ai/ogmemory'
 REGISTRY = 'swr.cn-north-4.myhuaweicloud.com'
 
@@ -139,7 +141,7 @@ def push(output, image):
             or gate.get('total_questions') != 35 or gate.get('total_graded') != 35
             or gate.get('pending_questions') != 0 or gate.get('qa_failures') != 0
             or gate.get('ingest_failures') != 0 or gate.get('service_error_count') != 0 or gate.get('judge_failures') != 0
-            or gate.get('llm_model') != 'doubao-seed-2.1-lite' or gate.get('embedding_model') != 'doubao-embedding-vision'
+            or not matches_model_gate(gate)
             or gate.get('autoCapture_ingest') is not True or gate.get('autoCapture_qa') is not False
             or gate.get('autoRecall_qa') is not True or gate.get('qa_gateway_restarted') is not True
             or gate.get('qa_capture_validation') != 'configuration_only' or gate.get('initial_vector_count') != 0

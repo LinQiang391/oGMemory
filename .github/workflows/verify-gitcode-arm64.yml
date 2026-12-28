@@ -29,6 +29,10 @@ jobs:
       REQUESTED_SHA: ${{ inputs.source_sha }}
       REQUEST_ID: ${{ inputs.request_id }}
       GIT_TERMINAL_PROMPT: '0'
+      LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+      LLM_MODEL: ${{ vars.LLM_MODEL }}
+      EMBEDDING_BASE_URL: ${{ vars.EMBEDDING_BASE_URL }}
+      EMBEDDING_MODEL: ${{ vars.EMBEDDING_MODEL }}
     steps:
       - name: Initialize isolated bridge paths
         shell: bash
@@ -79,11 +83,7 @@ jobs:
           CREATE_RELEASE: 'false'
           ALLOW_OVERWRITE: 'false'
           INPUT_RUNNER_PROBE_ONLY: 'false'
-          LLM_BASE_URL: https://ark.cn-beijing.volces.com/api/coding/v3
-          LLM_MODEL: doubao-seed-2.1-lite
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          EMBEDDING_BASE_URL: https://ark.cn-beijing.volces.com/api/coding/v3
-          EMBEDDING_MODEL: doubao-embedding-vision
           EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
         run: '"$RUNNER_TEMP/gitcode-verify-venv/bin/python" ci/.github/scripts/verify_gitcode_source.py pipeline'
 

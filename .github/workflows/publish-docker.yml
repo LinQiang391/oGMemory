@@ -1,8 +1,13 @@
 name: Publish oGMemory ARM64 image
+run-name: ${{ inputs.preflight_only && 'Verify LLM and embedding APIs' || 'Publish oGMemory ARM64 image' }}
 
 on:
   workflow_dispatch:
     inputs:
+      preflight_only:
+        description: 'Check LLM and embedding APIs only (skip sync, build, push and release)'
+        type: boolean
+        default: false
       image_tag:
         description: 'Docker image tag; empty = current Asia/Shanghai date YYYYMMDD (e.g. 20261013)'
         required: false
@@ -12,7 +17,7 @@ on:
         required: false
         type: string
       source_sha:
-        description: 'Optional full historical SHA; empty = freshly fetched GitCode master (sync always runs first)'
+        description: 'Optional full historical SHA; empty = freshly fetched GitCode master'
         required: false
         type: string
       push_image:
@@ -38,13 +43,42 @@ on:
 permissions:
   contents: read
 
+env:
+  LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+  LLM_MODEL: ${{ vars.LLM_MODEL }}
+  EMBEDDING_BASE_URL: ${{ vars.EMBEDDING_BASE_URL }}
+  EMBEDDING_MODEL: ${{ vars.EMBEDDING_MODEL }}
+
 concurrency:
-  group: ogmemory-arm64-publish
+  group: ${{ inputs.preflight_only && 'ogmemory-model-preflight' || 'ogmemory-arm64-publish' }}
   cancel-in-progress: false
 
 jobs:
-  resolve:
+  preflight:
     if: github.repository == 'LinQiang391/oGMemory' && github.ref == 'refs/heads/ci'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: Checkout trusted CI helpers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install preflight dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/preflight"
+          "$RUNNER_TEMP/preflight/bin/pip" install requests pyyaml
+
+      - name: Verify real LLM and Embedding access
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
+        run: '"$RUNNER_TEMP/preflight/bin/python" .github/scripts/locomo_gate.py --preflight-only'
+
+  resolve:
+    needs: preflight
+    if: github.repository == 'LinQiang391/oGMemory' && github.ref == 'refs/heads/ci' && !inputs.preflight_only
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -136,6 +170,7 @@ jobs:
 
   publish:
     needs: resolve
+    if: ${{ !inputs.preflight_only }}
     runs-on: ${{ inputs.build_runner == 'self-hosted-arm64' && fromJSON('["self-hosted","Linux","ARM64","ogmemory-arm64"]') || fromJSON('["ubuntu-24.04-arm"]') }}
     timeout-minutes: 180
     permissions:
@@ -155,24 +190,11 @@ jobs:
           path: source
           persist-credentials: false
 
-      - name: Connect restricted SSH tunnel to blue-zone BGE-M3
-        env:
-          CI_BGE_SSH_CONFIG: ${{ secrets.CI_BGE_SSH_CONFIG }}
-        run: python3 ci/.github/scripts/bge_tunnel.py start
-
       - name: Install benchmark client dependencies
         run: |
           python3 -m venv "$RUNNER_TEMP/locomo-client"
           "$RUNNER_TEMP/locomo-client/bin/pip" install requests httpx websocket-client openai pyyaml pydantic jsonschema
           printf '%s\n' "$RUNNER_TEMP/locomo-client/bin" >> "$GITHUB_PATH"
-
-      - name: Verify real LLM and Embedding access before building
-        env:
-          LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
-          LLM_MODEL: ${{ vars.LLM_MODEL }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          EMBEDDING_API_KEY: ${{ fromJSON(secrets.CI_BGE_SSH_CONFIG).embedding_api_key }}
-        run: python3 ci/.github/scripts/locomo_gate.py --source source --output evidence --preflight-only
 
       - name: Build and smoke-test without registry credentials
         env:
@@ -183,10 +205,8 @@ jobs:
 
       - name: Real LoCoMo small release gate (strictly above 80 percent)
         env:
-          LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
-          LLM_MODEL: ${{ vars.LLM_MODEL }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          EMBEDDING_API_KEY: ${{ fromJSON(secrets.CI_BGE_SSH_CONFIG).embedding_api_key }}
+          EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
         run: python3 ci/.github/scripts/locomo_gate.py --source source --output evidence
 
       - name: Push SWR tag and verify remote image
@@ -207,10 +227,6 @@ jobs:
           RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
           ALLOW_OVERWRITE: ${{ inputs.allow_overwrite }}
         run: python3 ci/.github/scripts/archive_release.py --output evidence --archive-dir release-assets
-
-      - name: Close BGE SSH tunnel
-        if: always()
-        run: python3 ci/.github/scripts/bge_tunnel.py stop
 
       - name: Upload build and LoCoMo evidence (not image tar)
         if: always()
