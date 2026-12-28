@@ -64,6 +64,11 @@ def require_models():
     if (os.environ['EMBEDDING_MODEL'] != 'doubao-embedding-vision'
             or os.environ['EMBEDDING_BASE_URL'].rstrip('/') != 'https://ark.cn-beijing.volces.com/api/coding/v3'):
         raise RuntimeError('Embedding model and endpoint must use the approved Ark configuration')
+    key_matches = secrets.compare_digest(
+        hashlib.sha256(os.environ['LLM_API_KEY'].encode('utf-8')).hexdigest(),
+        '934bed7762707bbc29ddbceae4ddbf423149f7b55fd1c6c4ec0a0cc723d6f7fd',
+    )
+    print('LLM_API_KEY exact match: ' + ('true' if key_matches else 'false'), flush=True)
     llm = requests.post(os.environ['LLM_BASE_URL'].rstrip('/') + '/chat/completions',
                         headers={'Authorization': 'Bearer ' + os.environ['LLM_API_KEY']},
                         json={'model': os.environ['LLM_MODEL'], 'messages': [{'role': 'user', 'content': 'Reply OK.'}],
@@ -481,4 +486,5 @@ tail = "[]"
 
 if __name__ == '__main__':
     main()
+
 
